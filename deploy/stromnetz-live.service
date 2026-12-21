@@ -1,0 +1,33 @@
+[Unit]
+Description=Stromnetz Live – Deutsches Stromnetz Live-Dashboard
+Documentation=https://github.com/HatchetMan111/StromnetzLiveServer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=stromnetz
+Group=stromnetz
+WorkingDirectory=/opt/stromnetz-live/backend
+EnvironmentFile=/opt/stromnetz-live/.env.runtime
+ExecStart=/opt/stromnetz-live/.venv/bin/uvicorn stromnetz_live.main:app --host 0.0.0.0 --port ${SL_PORT} --proxy-headers --no-server-header
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+# Härtung für den unprivilegierten Dienst
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/stromnetz-live
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

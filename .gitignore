@@ -1,0 +1,12 @@
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.db
+*.db-wal
+*.db-shm
+.env
+.DS_Store
+app/frontend/node_modules/
+app/frontend/.vite/
