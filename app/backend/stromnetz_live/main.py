@@ -36,6 +36,8 @@ ASSET_FILES = {
     "de_map.json": "application/json; charset=utf-8",
     "plants.json": "application/json; charset=utf-8",
     "state_centroids.json": "application/json; charset=utf-8",
+    "storage_stats.json": "application/json; charset=utf-8",
+    "fleet.json": "application/json; charset=utf-8",
 }
 
 
@@ -138,7 +140,12 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         now = time.time()
         records = store.get_all()
-        return build_live(records, now, settings.stale_after_seconds)
+        return build_live(
+            records,
+            now,
+            settings.stale_after_seconds,
+            assets_dir=settings.assets_dir,
+        )
 
     @app.get("/api/freq")
     def api_freq(response: Response) -> dict[str, Any]:
@@ -152,7 +159,12 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         now = time.time()
         records = store.get_all()
-        live = build_live(records, now, settings.stale_after_seconds)
+        live = build_live(
+            records,
+            now,
+            settings.stale_after_seconds,
+            assets_dir=settings.assets_dir,
+        )
         return {
             "generated_unix": int(now),
             "sources": live.get("sources"),

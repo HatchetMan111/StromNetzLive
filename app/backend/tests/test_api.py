@@ -42,7 +42,7 @@ def test_health_live_and_headers(tmp_path, payloads):
         health = client.get("/health")
         assert health.status_code == 200
         assert health.json()["status"] == "ok"
-        assert health.json()["sources"]["total"] == 7
+        assert health.json()["sources"]["total"] == 8
         assert health.headers["x-content-type-options"] == "nosniff"
         assert "tile.openstreetmap.org" in health.headers["content-security-policy"]
 
@@ -57,6 +57,12 @@ def test_health_live_and_headers(tmp_path, payloads):
         assert data["flows"]["neighbors"]
         assert data["freq"]["hz"] > 0
         assert data["dwd"]["alerts"]
+        assert data["weather"]["stations"]
+        assert data["storage_soc"]["current_mode"] in {"bereit", "pumpen", "turbinen"}
+        assert data["grid_stress"]["score_pct"] >= 0
+        assert data["battery_overview"]["total_germany"]["capacity_gwh"] == 33.7
+        assert data["storage_stats"]["bundeslaender"]
+        assert data["price"]["hourly_48h"]
         assert "power" in data["sources"]
 
         freq_resp = client.get("/api/freq")
@@ -86,7 +92,7 @@ def test_api_stale_and_missing_data(tmp_path):
 
         health = client.get("/health").json()
         assert health["status"] == "ok"
-        assert health["sources"]["pending"] == 7
+        assert health["sources"]["pending"] == 8
 
 
 def test_api_freq_stale(tmp_path, raw_freq):

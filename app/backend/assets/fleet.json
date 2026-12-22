@@ -1,0 +1,24 @@
+{
+ "meta": {
+  "stand": "2026-01-01",
+  "source": "Fraunhofer ISE Energy-Charts /v2/installed_power (CC BY 4.0)",
+  "note": "Installierte Leistung in GW; Solar als Solar-AC, Müll/Sonstige als sonstige nicht-erneuerbare Leistung."
+ },
+ "installed_gw": {
+  "wind_onshore": 73.089,
+  "wind_offshore": 11.839,
+  "solar": 123.641,
+  "gas": 35.314,
+  "steinkohle": 15.063,
+  "braunkohle": 14.776,
+  "wasser": 5.32,
+  "pumpspeicher": 9.902,
+  "biomasse": 9.048,
+  "muell": 2.419,
+  "oel": 3.535,
+  "sonstige": 2.419,
+  "batterie": 23.995
+ },
+ "battery_capacity_gwh": 37.982,
+ "generated_unix": 1797940082
+}

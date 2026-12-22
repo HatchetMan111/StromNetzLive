@@ -5,7 +5,7 @@ const SOURCES = [
   {
     name: 'Fraunhofer ISE Energy-Charts',
     url: 'https://www.energy-charts.info',
-    note: 'Strommix, Preis, Grenzflüsse, Prognose, Frequenz · CC BY 4.0',
+    note: 'Strommix, Preis, Grenzflüsse, Prognose, Frequenz, Pumpspeicher, installierte Leistung · CC BY 4.0',
   },
   {
     name: 'BNetzA SMARD',
@@ -31,6 +31,21 @@ const SOURCES = [
     name: 'Open Power System Data & Wikidata',
     url: 'https://open-power-system-data.org',
     note: 'Anlagenstandorte (Auswahl) · CC BY 4.0 / CC0',
+  },
+  {
+    name: 'BNetzA Marktstammdatenregister',
+    url: 'https://www.marktstammdatenregister.de',
+    note: 'Speicherbestand je Bundesland & Klassen (Snapshot 13.10.2026) · dl-de/by-2-0',
+  },
+  {
+    name: 'Fraunhofer ISE Energy-Charts Speicherstudie',
+    url: 'https://energy-charts.info/presentations/2026-10-20_Speicher_Bestand_Bedarf_SolarClusterBW.pdf',
+    note: 'Speicher-Bestand, Bedarf, Pipeline, Marktwirkung (20.10.2026)',
+  },
+  {
+    name: 'Open-Meteo (DWD ICON)',
+    url: 'https://open-meteo.com',
+    note: 'Windfeld für die Kartenanimation · CC BY 4.0',
   },
 ]
 
@@ -83,7 +98,9 @@ export default function Footer({ live }) {
               guten Stand nutzbar.
             </p>
           )}
-          <p className="footer-version">Version 1.0.0 · UI-Polling 60 s · Frequenz 60 s</p>
+          <p className="footer-version">
+            Version {live?.meta?.version || '1.1.0'} · UI-Polling 60 s · Frequenz 60 s
+          </p>
         </div>
       </div>
     </footer>

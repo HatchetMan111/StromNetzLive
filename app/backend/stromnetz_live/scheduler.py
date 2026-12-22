@@ -11,7 +11,7 @@ import httpx
 
 from .config import SOURCE_SPECS, VERSION, Settings
 from .store import Store
-from .sources import dwd, energy_charts
+from .sources import dwd, energy_charts, weather
 
 logger = logging.getLogger("stromnetz_live.scheduler")
 
@@ -25,6 +25,7 @@ DEFAULT_FETCHERS: dict[str, Fetcher] = {
     "signal": energy_charts.fetch_signal,
     "freq": energy_charts.fetch_freq,
     "dwd": dwd.fetch_dwd,
+    "weather": weather.fetch_weather,
 }
 
 

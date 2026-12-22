@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { Layers, RotateCcw } from 'lucide-react'
+import { Layers, RotateCcw, Wind, Zap } from 'lucide-react'
 import { api } from '../api.js'
 import { fmt, PLANT_COLORS, PLANT_LAYERS, PLANT_TYPE_LABELS } from '../format.js'
+import { createMapAnimator } from '../mapAnimation.js'
 
 const WARNING_COLORS = { 1: '#facc15', 2: '#fb923c', 3: '#ef4444', 4: '#b91c1c' }
 
@@ -20,28 +21,43 @@ function escapeHtml(value) {
     .replaceAll('"', '&quot;')
 }
 
-export default function MapPanel({ live }) {
+function prefersReducedMotion() {
+  return (
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+}
+
+export default function MapPanel({ live, plantsData, focus }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
+  const animatorRef = useRef(null)
   const groupsRef = useRef({})
   const warningsGroupRef = useRef(null)
-  const [assets, setAssets] = useState({ map: null, plants: null, centroids: null })
+  const animStateRef = useRef({})
+  const [assets, setAssets] = useState({ map: null, centroids: null })
   const [assetError, setAssetError] = useState('')
   const [tilesFailed, setTilesFailed] = useState(false)
-  const [toggles, setToggles] = useState({
-    wind: true,
-    solar: true,
-    storage: true,
-    conventional: true,
-    warnings: true,
+  const [toggles, setToggles] = useState(() => {
+    const reduce = prefersReducedMotion()
+    return {
+      wind: true,
+      solar: true,
+      storage: true,
+      conventional: true,
+      warnings: true,
+      flowFx: !reduce,
+      windFx: !reduce,
+    }
   })
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([api.assets.map(), api.assets.plants(), api.assets.centroids()])
-      .then(([map, plants, centroids]) => {
+    Promise.all([api.assets.map(), api.assets.centroids()])
+      .then(([map, centroids]) => {
         if (cancelled) return
-        setAssets({ map, plants, centroids })
+        setAssets({ map, centroids })
         setAssetError('')
       })
       .catch((error) => {
@@ -54,15 +70,27 @@ export default function MapPanel({ live }) {
 
   const counts = useMemo(() => {
     const result = { wind: 0, solar: 0, storage: 0, conventional: 0 }
-    for (const plant of assets.plants?.plants || []) {
+    for (const plant of plantsData?.plants || []) {
       if (result[plant.layer] !== undefined) result[plant.layer] += 1
     }
     result.warnings = live?.dwd?.by_state?.length || 0
     return result
-  }, [assets.plants, live])
+  }, [plantsData, live])
+
+  // Animationsdaten aktuell halten (ohne die Karte neu aufzubauen).
+  useEffect(() => {
+    const windPlant = plantsData?.plants || []
+    animStateRef.current = {
+      flows: live?.flows || null,
+      weather: live?.weather || null,
+      plants: windPlant,
+      toggles,
+      windFactor: live?.fleet?.factors_pct?.wind_onshore ?? 35,
+    }
+  }, [live, plantsData, toggles])
 
   useEffect(() => {
-    if (!assets.map || !assets.plants || !containerRef.current || mapRef.current) return undefined
+    if (!assets.map || !assets.centroids || !plantsData || !containerRef.current || mapRef.current) return undefined
     const map = L.map(containerRef.current, {
       center: [51.1, 10.4],
       zoom: 6,
@@ -102,22 +130,25 @@ export default function MapPanel({ live }) {
       conventional: L.layerGroup(),
       warnings: L.layerGroup(),
     }
-    for (const plant of assets.plants.plants || []) {
+    for (const plant of plantsData.plants || []) {
       if (typeof plant.lat !== 'number' || typeof plant.lon !== 'number') continue
       const layerKey = groups[plant.layer] ? plant.layer : 'conventional'
       const color = PLANT_COLORS[plant.type] || '#94a3b8'
       const marker = L.circleMarker([plant.lat, plant.lon], {
-        radius: plantRadius(plant.capacity_mw),
+        radius: plant.layer === 'wind' ? Math.max(4, plantRadius(plant.capacity_mw) * 0.72) : plantRadius(plant.capacity_mw),
         color,
         weight: 1,
         opacity: 0.9,
         fillColor: color,
-        fillOpacity: 0.72,
+        fillOpacity: plant.layer === 'wind' ? 0.42 : 0.72,
       })
       const capacity = plant.capacity_mw ? `${fmt(plant.capacity_mw, 1)} MW` : 'Leistung k. A.'
       const label = PLANT_TYPE_LABELS[plant.type] || plant.type
+      const place = [plant.city, plant.plz].filter(Boolean).join(' · ')
       marker.bindTooltip(
-        `<b>${escapeHtml(plant.name)}</b><br/><span>${escapeHtml(label)} · ${escapeHtml(capacity)}</span>`,
+        `<b>${escapeHtml(plant.name)}</b><br/><span>${escapeHtml(label)} · ${escapeHtml(capacity)}</span>${
+          place ? `<br/><span>${escapeHtml(place)}</span>` : ''
+        }`,
         { direction: 'top', sticky: true, opacity: 0.96, className: 'plant-tip' },
       )
       marker.addTo(groups[layerKey])
@@ -129,9 +160,18 @@ export default function MapPanel({ live }) {
       if (toggles[key]) group.addTo(map)
     }
 
+    // Animations-Canvas über der Karte
+    const canvas = L.DomUtil.create('canvas', 'map-anim-canvas')
+    canvas.setAttribute('aria-hidden', 'true')
+    map.getContainer().appendChild(canvas)
+    const animator = createMapAnimator(map, canvas)
+    animator.setStateGetter(() => animStateRef.current)
+    animatorRef.current = animator
+
     const observer = new ResizeObserver(() => {
       try {
         map.invalidateSize()
+        animator.resize()
       } catch {
         /* Karte bereits entfernt */
       }
@@ -140,13 +180,35 @@ export default function MapPanel({ live }) {
 
     return () => {
       observer.disconnect()
+      animator.destroy()
+      animatorRef.current = null
       map.remove()
       mapRef.current = null
       groupsRef.current = {}
       warningsGroupRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assets])
+  }, [assets, plantsData])
+
+  // Fokus von außen (Anlagentabelle / Bundesland-Balken)
+  useEffect(() => {
+    const map = mapRef.current
+    const animator = animatorRef.current
+    if (!focus || !map || !animator) return
+    let target = null
+    if (focus.type === 'plant' && focus.plant) {
+      const plant = focus.plant
+      if (typeof plant.lat === 'number' && typeof plant.lon === 'number') {
+        target = [plant.lat, plant.lon]
+      }
+    } else if (focus.type === 'state' && focus.code) {
+      const centroid = (assets.centroids?.states || []).find((state) => state.code === focus.code)
+      if (centroid) target = [centroid.lat, centroid.lon]
+    }
+    if (!target) return
+    map.flyTo(target, focus.type === 'plant' ? 9 : 7, { duration: 0.8 })
+    animator.pulseAt(target)
+  }, [focus, assets.centroids])
 
   useEffect(() => {
     const map = mapRef.current
@@ -219,7 +281,7 @@ export default function MapPanel({ live }) {
       <div className="panel-head">
         <h2>Interaktive Deutschlandkarte</h2>
         <span className="panel-meta">
-          {assets.plants?.meta?.count ? `${fmt0(assets.plants.meta.count)} Anlagen (Auswahl)` : 'Karte'}
+          {plantsData?.meta?.count ? `${fmt0(plantsData.meta.count)} Anlagen (Auswahl)` : 'Karte'}
         </span>
       </div>
       <div className="map-toolbar">
@@ -249,6 +311,24 @@ export default function MapPanel({ live }) {
           DWD-Warnungen
           <span className="layer-count num">{counts.warnings}</span>
         </button>
+        <button
+          type="button"
+          className={`layer-toggle fx-toggle ${toggles.flowFx ? 'active' : ''}`}
+          onClick={() => toggle('flowFx')}
+          aria-pressed={toggles.flowFx}
+          title="Animierte Stromflüsse an den Grenzen"
+        >
+          <Zap size={13} /> Stromfluss
+        </button>
+        <button
+          type="button"
+          className={`layer-toggle fx-toggle ${toggles.windFx ? 'active' : ''}`}
+          onClick={() => toggle('windFx')}
+          aria-pressed={toggles.windFx}
+          title="Windfeld-Streifen und rotierende Windrotoren"
+        >
+          <Wind size={13} /> Windfeld
+        </button>
         <button type="button" className="layer-toggle reset" onClick={resetView} title="Kartenausschnitt zurücksetzen">
           <RotateCcw size={14} /> Zurücksetzen
         </button>
@@ -269,16 +349,20 @@ export default function MapPanel({ live }) {
             <i className="legend-dot" style={{ background: layer.color }} /> {layer.label}
           </span>
         ))}
+        <span><i className="legend-line import" /> Stromfluss Import</span>
+        <span><i className="legend-line export" /> Export</span>
         <span><i className="legend-ring" /> DWD-Warnung (Stufe 1–4)</span>
         <span className="legend-muted">
-          Punktgröße ∝ √Leistung · Grenzen: BKG/geoBoundaries · Anlagen: OPSD/Wikidata (Auswahl) ·
-          Kacheln: OSM
+          Punktgröße ∝ √Leistung · Animationen aus Live-Grenzflüssen und Windfeld (Open-Meteo) ·
+          Grenzen: BKG/geoBoundaries · Anlagen: OPSD/Wikidata (Auswahl) · Kacheln: OSM
         </span>
       </div>
       <p className="hint">
         Die Karte zeigt eine Auswahl bekannter Anlagen (keine vollständige Anlagenliste); die
-        Anlagengröße skaliert mit der Wurzel der Nennleistung. Auslastungen je Einzelanlage sind
-        nicht öffentlich und werden bewusst nicht erfunden.
+        Anlagengröße skaliert mit der Wurzel der Nennleistung. Die bewegten Punkte zeigen Richtung und
+        Stärke des Stromaustauschs mit den Nachbarländern (grün = Import, rot = Export); Windfelder und
+        Rotoren werden aus aktuellen Windmessdaten und der Windeinspeisung animiert. Auslastungen je
+        Einzelanlage sind nicht öffentlich und werden bewusst nicht erfunden.
       </p>
     </section>
   )

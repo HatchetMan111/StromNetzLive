@@ -10,6 +10,11 @@ import PlannerPanel from './components/PlannerPanel.jsx'
 import FlowsPanel from './components/FlowsPanel.jsx'
 import WarningsPanel from './components/WarningsPanel.jsx'
 import ChartsPanel from './components/ChartsPanel.jsx'
+import GridStressPanel from './components/GridStressPanel.jsx'
+import StoragePanel from './components/StoragePanel.jsx'
+import ExpansionPanel from './components/ExpansionPanel.jsx'
+import StateBatteryPanel from './components/StateBatteryPanel.jsx'
+import PlantsPanel from './components/PlantsPanel.jsx'
 import Footer from './components/Footer.jsx'
 
 function initialTheme() {
@@ -30,6 +35,8 @@ function applyTheme(theme) {
 export default function App() {
   const [live, setLive] = useState(null)
   const [freqData, setFreqData] = useState(null)
+  const [plantsData, setPlantsData] = useState(null)
+  const [focus, setFocus] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [theme, setTheme] = useState(initialTheme)
@@ -59,6 +66,10 @@ export default function App() {
   useEffect(() => {
     loadLive()
     loadFreq()
+    api.assets
+      .plants()
+      .then((data) => setPlantsData(data))
+      .catch(() => setPlantsData(null))
     const liveTimer = window.setInterval(loadLive, 60000)
     const freqTimer = window.setInterval(loadFreq, 10000)
     const clockTimer = window.setInterval(() => setNow(new Date()), 1000)
@@ -79,6 +90,13 @@ export default function App() {
   const freqForPanel = freqData?.freq || live?.freq
   const updatedTs = live?.updated_unix
 
+  const locatePlant = useCallback((plant) => {
+    setFocus({ type: 'plant', plant, nonce: Date.now() })
+  }, [])
+  const locateState = useCallback((code, name) => {
+    setFocus({ type: 'state', code, name, nonce: Date.now() })
+  }, [])
+
   return (
     <div className="app">
       <header className="topbar">
@@ -91,7 +109,9 @@ export default function App() {
               <h1>
                 Stromnetz Live <span className="brand-region">Deutschland</span>
               </h1>
-              <span className="brand-sub">Strommix · Börsenpreis · Netzfrequenz · Warnungen</span>
+              <span className="brand-sub">
+                Strommix · Börsenpreis · Netzfrequenz · Speicher · Warnungen
+              </span>
             </div>
           </div>
           <div className="top-right">
@@ -158,7 +178,7 @@ export default function App() {
         <KpiStrip live={live} freqData={freqData} />
 
         <div className="grid-main">
-          <MapPanel live={live} />
+          <MapPanel live={live} plantsData={plantsData} focus={focus} />
           <div className="side-col">
             <MixPanel live={live} />
             <FreqPanel freqData={freqData} freqFallback={live?.freq} />
@@ -166,6 +186,15 @@ export default function App() {
         </div>
 
         <PlannerPanel live={live} />
+
+        <div className="grid-two">
+          <GridStressPanel live={live} />
+          <StoragePanel live={live} />
+        </div>
+
+        <ExpansionPanel live={live} />
+        <StateBatteryPanel live={live} onLocateState={locateState} />
+        <PlantsPanel live={live} plantsData={plantsData} onLocate={locatePlant} />
 
         <div className="grid-two">
           <FlowsPanel live={live} />

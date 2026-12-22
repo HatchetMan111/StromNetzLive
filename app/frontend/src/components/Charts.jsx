@@ -316,6 +316,161 @@ export function StackedAreaChart({ timestamps, series, colors, height = 240, uni
   )
 }
 
+export function HourlyPriceBars({ hours, bestWindow, peakWindow, currentTs, height = 260 }) {
+  const W = 720
+  const left = 44
+  const right = 10
+  const signalH = 9
+  const top = 28
+  const bottom = height - 24
+  if (!hours?.length) return <div className="chart-empty">Keine Preisdaten verfügbar</div>
+  const values = hours.map((h) => Number(h.eur_mwh)).filter((v) => Number.isFinite(v))
+  if (!values.length) return <div className="chart-empty">Keine Preisdaten verfügbar</div>
+  const rawMin = Math.min(...values)
+  const rawMax = Math.max(...values)
+  let min = Math.min(rawMin, 0)
+  let max = Math.max(rawMax, 0)
+  if (max === min) max = min + 1
+  const range = max - min
+  const slotW = (W - left - right) / hours.length
+  const barW = Math.max(2, slotW - 2)
+  const x = (i) => left + i * slotW
+  const y = (v) => top + ((max - v) / range) * (bottom - top - signalH - 4)
+  const zeroY = y(0)
+  const bestStart = bestWindow?.start_unix
+  const bestEnd = bestWindow?.end_unix
+  const peakStart = peakWindow?.start_unix
+  const peakEnd = peakWindow?.end_unix
+  const overlaps = (h, start, end) =>
+    start != null && end != null && h.ts < end && h.ts + 3600 > start
+  const signalColors = { rot: '#f87171', gelb: '#fbbf24', grün: '#3ddc97' }
+  const currentHour = currentTs != null ? Math.floor(currentTs / 3600) : null
+  return (
+    <svg
+      className="chart-svg chart-svg-tall"
+      viewBox={`0 0 ${W} ${height}`}
+      preserveAspectRatio="none"
+      role="img"
+      aria-label="Börsenpreis je Stunde mit Signalampel"
+    >
+      <text x={left} y={9} className="chart-axis-text" textAnchor="start">
+        Signal
+      </text>
+      {[0, 0.5, 1].map((t, idx) => {
+        const value = max - t * range
+        return (
+          <g key={idx}>
+            <line
+              x1={left}
+              x2={W - right}
+              y1={y(value)}
+              y2={y(value)}
+              stroke="currentColor"
+              strokeOpacity="0.1"
+              vectorEffect="non-scaling-stroke"
+            />
+            <text x={left - 6} y={y(value) + 3} textAnchor="end" className="chart-axis-text">
+              {value.toLocaleString('de-DE', { maximumFractionDigits: 0 })}
+            </text>
+          </g>
+        )
+      })}
+      <line
+        x1={left}
+        x2={W - right}
+        y1={zeroY}
+        y2={zeroY}
+        stroke="currentColor"
+        strokeOpacity="0.35"
+        vectorEffect="non-scaling-stroke"
+      />
+      {hours.map((h, i) => {
+        const value = Number(h.eur_mwh)
+        const topY = Math.min(y(value), zeroY)
+        const barH = Math.max(1.2, Math.abs(y(value) - zeroY))
+        const inBest = overlaps(h, bestStart, bestEnd)
+        const inPeak = overlaps(h, peakStart, peakEnd)
+        const isCurrentHour = currentHour != null && Math.floor(h.ts / 3600) === currentHour
+        const isPast = currentTs != null && h.ts + 3600 <= currentTs
+        let fill = value < 0 ? '#f87171' : '#60a5fa'
+        if (inBest) fill = '#ffd234'
+        if (inPeak) fill = '#ef4444'
+        if (isCurrentHour) fill = '#f8fafc'
+        const signalColor = signalColors[h.signal_color] || '#334155'
+        return (
+          <g key={h.ts}>
+            <rect
+              x={x(i) + 1}
+              y={15}
+              width={Math.max(1.5, barW)}
+              height={signalH}
+              rx="1.5"
+              fill={signalColor}
+              opacity={h.signal_color ? 0.9 : 0.35}
+            >
+              <title>{`Signal: ${h.signal_color || 'keine Daten'}`}</title>
+            </rect>
+            <rect
+              x={x(i) + 1}
+              y={topY}
+              width={barW}
+              height={barH}
+              rx="1"
+              fill={fill}
+              opacity={isPast && !inBest ? 0.36 : 0.93}
+            >
+              <title>
+                {`${h.day_label || ''} ${h.label} · ${Number(h.ct_kwh).toLocaleString('de-DE', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })} ct/kWh · ${Number(h.eur_mwh).toLocaleString('de-DE', {
+                  maximumFractionDigits: 0,
+                })} €/MWh${h.share_pct != null ? ` · EE ${h.share_pct} %` : ''}`}
+              </title>
+            </rect>
+            {isCurrentHour && (
+              <line
+                x1={x(i) + 1 + barW / 2}
+                x2={x(i) + 1 + barW / 2}
+                y1={top}
+                y2={bottom}
+                stroke="#f8fafc"
+                strokeWidth="1"
+                strokeDasharray="3 3"
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+          </g>
+        )
+      })}
+      {hours.map((h, i) => {
+        const dt = new Date(h.ts * 1000)
+        const parts = new Intl.DateTimeFormat('de-DE', {
+          timeZone: 'Europe/Berlin',
+          hour: '2-digit',
+          hour12: false,
+        }).formatToParts(dt)
+        const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? h.hour)
+        if (hour % 6 !== 0) return null
+        return (
+          <text
+            key={`tick-${h.ts}`}
+            x={x(i) + slotW / 2}
+            y={height - 8}
+            textAnchor="middle"
+            className="chart-axis-text"
+          >
+            {`${String(hour).padStart(2, '0')}:00`}
+          </text>
+        )
+      })}
+      <text x={W - right} y={9} className="chart-axis-text" textAnchor="end">
+        €/MWh
+      </text>
+    </svg>
+  )
+}
+
 export function PriceBars({ points, bestWindow, currentTs, height = 240 }) {
   const W = 720
   const left = 44

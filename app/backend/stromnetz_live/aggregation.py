@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 from typing import Any, Callable
 
-from .config import CORE_SOURCES, SOURCE_SPECS
+from .config import CORE_SOURCES, SOURCE_SPECS, VERSION
 from .sources.energy_charts import NEIGHBOR_NAMES, RAW_MIX_KEYS
-from .timeutil import berlin_day_bounds, day_label, format_hm, to_iso
+from .timeutil import berlin_day_bounds, berlin_dt, day_label, format_hm, to_iso
+
+ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
 
 # Anzeige-Reihenfolge und Labels für den Strommix
 MIX_ORDER = [
@@ -52,13 +56,57 @@ CO2_FACTORS: dict[str, float] = {
     "sonstige": 400.0,
 }
 RENEWABLE_KEYS = {"wind", "solar", "biomasse", "wasser"}
-
+PLANT_UTILIZATION_KEYS = (
+    "wind_onshore",
+    "wind_offshore",
+    "solar",
+    "gas",
+    "steinkohle",
+    "braunkohle",
+    "wasser",
+    "pumpspeicher",
+    "biomasse",
+    "muell",
+    "oel",
+    "sonstige",
+)
 SIGNAL_META: dict[int, tuple[str, str]] = {
     -1: ("rot", "Netzengpass"),
     0: ("rot", "geringer Erneuerbaren-Anteil"),
     1: ("gelb", "durchschnittlicher Erneuerbaren-Anteil"),
     2: ("grün", "hoher Erneuerbaren-Anteil"),
 }
+SIGNAL_ADVICE: dict[str, str] = {
+    "rot": "Wenig erneuerbarer Strom im Netz – flexible Verbraucher in günstigere Stunden verschieben.",
+    "gelb": "Durchschnittlicher Erneuerbaren-Anteil – flexible Lasten bündeln und Preisfenster beachten.",
+    "grün": "Viel erneuerbarer Strom im Netz – jetzt verbrauchen und Speicher füllen.",
+    "grau": "Keine aktuellen Signaldaten verfügbar.",
+}
+SIGNAL_COLORS_FOR_BAR = {0: "rot", 1: "gelb", 2: "grün", -1: "rot"}
+
+
+def _de(value: Any, digits: int = 1) -> str:
+    number = _num(value)
+    if number is None:
+        return "–"
+    return f"{number:,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def _load_asset_json(name: str, fallback_dir: Path | None = None) -> dict[str, Any] | None:
+    for directory in (fallback_dir, ASSETS_DIR):
+        if directory is None:
+            continue
+        path = Path(directory) / name
+        if path.is_file():
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+    return None
 
 
 def _num(value: Any) -> float | None:
@@ -397,16 +445,101 @@ def build_price(raw: dict[str, Any], now: float) -> dict[str, Any]:
     prices = [p["eur_mwh"] for p in series_48h]
     best_3h = _window_stats(series_48h, 12, now, choose_min=True)
     peak_1h = _window_stats(series_48h, 4, now, choose_min=False)
+    current_ct = round(current["ct_kwh"], 2)
+    if best_3h is not None:
+        best_3h["delta_vs_now_ct"] = round(float(best_3h["avg_ct_kwh"]) - current_ct, 2)
+
+    # Tageskennzahlen (heutige Day-Ahead-Preise in Berliner Zeit)
+    today_start, tomorrow_start, _day_after = berlin_day_bounds(now)
+    today_points = [p for p in clean if today_start <= p["ts"] < tomorrow_start]
+    today_stats: dict[str, Any] = {
+        "available": bool(today_points),
+        "avg_ct_kwh": None,
+        "min_ct_kwh": None,
+        "max_ct_kwh": None,
+        "min_eur_mwh": None,
+        "max_eur_mwh": None,
+        "min_ts": None,
+        "max_ts": None,
+        "min_hm": None,
+        "max_hm": None,
+        "daily_spread_ct": None,
+        "evening_avg_ct": None,
+        "midday_avg_ct": None,
+        "evening_midday_spread_ct": None,
+    }
+    if today_points:
+        min_p = min(today_points, key=lambda p: (p["eur_mwh"], p["ts"]))
+        max_p = max(today_points, key=lambda p: (p["eur_mwh"], -p["ts"]))
+        avg_ct = sum(p["eur_mwh"] for p in today_points) / len(today_points) / 10.0
+        evening = [p["eur_mwh"] for p in today_points if 18 <= berlin_dt(p["ts"]).hour < 20]
+        midday = [p["eur_mwh"] for p in today_points if 12 <= berlin_dt(p["ts"]).hour < 14]
+        evening_avg = (sum(evening) / len(evening) / 10.0) if evening else None
+        midday_avg = (sum(midday) / len(midday) / 10.0) if midday else None
+        today_stats = {
+            "available": True,
+            "avg_ct_kwh": round(avg_ct, 2),
+            "avg_eur_mwh": round(avg_ct * 10.0, 2),
+            "min_ct_kwh": round(min_p["ct_kwh"], 2),
+            "max_ct_kwh": round(max_p["ct_kwh"], 2),
+            "min_eur_mwh": round(min_p["eur_mwh"], 2),
+            "max_eur_mwh": round(max_p["eur_mwh"], 2),
+            "min_ts": int(min_p["ts"]),
+            "max_ts": int(max_p["ts"]),
+            "min_hm": format_hm(min_p["ts"]),
+            "max_hm": format_hm(max_p["ts"]),
+            "daily_spread_ct": round(max_p["ct_kwh"] - min_p["ct_kwh"], 2),
+            "evening_avg_ct": round(evening_avg, 2) if evening_avg is not None else None,
+            "midday_avg_ct": round(midday_avg, 2) if midday_avg is not None else None,
+            "evening_midday_spread_ct": (
+                round(evening_avg - midday_avg, 2)
+                if evening_avg is not None and midday_avg is not None
+                else None
+            ),
+        }
+
+    # Speicher-Wirtschaftlichkeit: günstigste Stunde laden, teuerste Stunde entladen.
+    eta_roundtrip = 0.88
+    economics = {
+        "eta_roundtrip": eta_roundtrip,
+        "eta_roundtrip_pct": round(eta_roundtrip * 100, 0),
+        "efficiency_buffer_ct": 2.0,
+        "economic_from_ct": 4.0,
+        "margin_ct_kwh": None,
+        "economic": False,
+        "label": "keine Tagesdaten",
+        "note": (
+            "Rechengröße: günstigste Stunde laden, teuerste Stunde entladen, "
+            "Round-Trip-Wirkungsgrad 88 %; ohne Zyklus-, Netz- und Regelungskosten."
+        ),
+    }
+    if today_stats.get("min_ct_kwh") is not None and today_stats.get("max_ct_kwh") is not None:
+        min_ct = float(today_stats["min_ct_kwh"])
+        max_ct = float(today_stats["max_ct_kwh"])
+        # Ladekosten je nutzbarer kWh = min_ct / eta; Marge = Verkaufspreis - Ladekosten
+        margin = max_ct - (min_ct / eta_roundtrip)
+        economics["margin_ct_kwh"] = round(margin, 2)
+        economics["economic"] = margin >= economics["economic_from_ct"]
+        economics["label"] = (
+            "wirtschaftlich interessant (vor Zykluskosten)"
+            if economics["economic"]
+            else ("knapp" if margin > 0 else "nicht wirtschaftlich")
+        )
+
+    tomorrow_available = any(p["ts"] >= tomorrow_start for p in clean)
 
     return {
         "current_eur_mwh": current["eur_mwh"],
-        "current_ct_kwh": round(current["ct_kwh"], 2),
+        "current_ct_kwh": current_ct,
         "current_ts": current["ts"],
         "min_eur_mwh": round(min(prices), 2) if prices else None,
         "max_eur_mwh": round(max(prices), 2) if prices else None,
         "avg_eur_mwh": round(sum(prices) / len(prices), 2) if prices else None,
         "best_window_3h": best_3h,
         "peak_window_1h": peak_1h,
+        "today_stats": today_stats,
+        "storage_economics": economics,
+        "tomorrow_available": tomorrow_available,
         "series": series_24h,
         "series_48h": series_48h,
         "stand_unix": max(p["ts"] for p in clean if p["ts"] <= now + 900) if clean else now,
@@ -514,6 +647,7 @@ def build_signal(raw: dict[str, Any], now: float) -> dict[str, Any]:
         "current_label": label,
         "current_color": color,
         "current_reason": reason,
+        "current_advice": SIGNAL_ADVICE.get(color, SIGNAL_ADVICE["grau"]),
         "current_share_pct": _r(current.get("share_pct"), 1),
         "current_ts": int(current["ts"]),
         "series_48h": subset,
@@ -569,6 +703,427 @@ def build_dwd(raw: dict[str, Any], now: float) -> dict[str, Any]:
     }
 
 
+def build_weather(raw: dict[str, Any], now: float) -> dict[str, Any]:
+    stations = raw.get("stations") or []
+    if not stations:
+        raise ValueError("Windfeld: keine Stationsdaten")
+    return {
+        "stations": stations,
+        "observed": raw.get("observed"),
+        "stand_unix": int(now),
+        "source": raw.get("source") or "Open-Meteo / DWD ICON (CC BY 4.0)",
+    }
+
+
+def _hour_start(ts: int) -> int:
+    return int(berlin_dt(ts).replace(minute=0, second=0, microsecond=0).timestamp())
+
+
+def build_hourly_prices(
+    price_series: list[dict[str, Any]],
+    signal_series: list[dict[str, Any]],
+    now: float,
+) -> list[dict[str, Any]]:
+    """Aggregiert 15-Minuten-Preise und Signale zu Stundenbalken inkl. Ampelstatus."""
+    buckets: dict[int, list[dict[str, Any]]] = {}
+    for point in price_series or []:
+        ts = _num(point.get("ts"))
+        if ts is None or _num(point.get("eur_mwh")) is None:
+            continue
+        buckets.setdefault(_hour_start(int(ts)), []).append(point)
+    signal_buckets: dict[int, list[dict[str, Any]]] = {}
+    for point in signal_series or []:
+        ts = _num(point.get("ts"))
+        if ts is None:
+            continue
+        signal_buckets.setdefault(_hour_start(int(ts)), []).append(point)
+
+    hours: list[dict[str, Any]] = []
+    for hour_ts in sorted(buckets):
+        points = buckets[hour_ts]
+        avg_eur = sum(float(p["eur_mwh"]) for p in points) / len(points)
+        signals = [p for p in signal_buckets.get(hour_ts, []) if p.get("signal") is not None]
+        code = None
+        share = None
+        if signals:
+            codes = [int(p["signal"]) for p in signals]
+            code = max(set(codes), key=codes.count)
+            shares = [float(p["share_pct"]) for p in signals if _num(p.get("share_pct")) is not None]
+            if shares:
+                share = round(sum(shares) / len(shares), 1)
+        color = SIGNAL_META.get(code, ("grau", ""))[0] if code is not None else None
+        dt = berlin_dt(hour_ts)
+        hours.append(
+            {
+                "ts": hour_ts,
+                "hour": dt.hour,
+                "label": dt.strftime("%H:%M"),
+                "day_label": day_label(hour_ts, now),
+                "eur_mwh": round(avg_eur, 2),
+                "ct_kwh": round(avg_eur / 10.0, 2),
+                "signal": code,
+                "signal_color": color,
+                "share_pct": share,
+                "slots": len(points),
+            }
+        )
+    return hours
+
+
+def build_storage(raw: dict[str, Any], now: float) -> dict[str, Any]:
+    """Pumpspeicher-Bilanz aus der bereits geladenen Energy-Charts-Erzeugungsreihe."""
+    timestamps = [int(ts) for ts in (raw.get("unix_seconds") or [])]
+    mix = raw.get("mix_gw") or {}
+    pump_arr = raw.get("pump_consumption_gw") or []
+    turb_arr = mix.get("pumpspeicher") or []
+    items: list[tuple[int, float, float]] = []
+    for i, ts in enumerate(timestamps):
+        if ts > now + 1800:
+            continue
+        pump_val = _at(pump_arr, i)
+        turb_val = _at(turb_arr, i)
+        if pump_val is None and turb_val is None:
+            continue
+        pump = abs(pump_val) if pump_val is not None else 0.0
+        turb = max(0.0, turb_val) if turb_val is not None else 0.0
+        items.append((ts, round(pump, 3), round(turb, 3)))
+    if not items:
+        raise ValueError("Pumpspeicher: keine Leistungsdaten")
+    latest_ts, current_pump, current_turb = items[-1]
+    cutoff = latest_ts - 24 * 3600
+    window = [item for item in items if item[0] > cutoff]
+    series = [
+        {
+            "t": ts,
+            "pump_gw": pump,
+            "turb_gw": turb,
+            "net_gw": round(turb - pump, 3),
+        }
+        for ts, pump, turb in window
+    ]
+    pumped_gwh = round(sum(item[1] for item in window) * 0.25, 2)
+    turbined_gwh = round(sum(item[2] for item in window) * 0.25, 2)
+    net_energy = round(pumped_gwh - turbined_gwh, 2)
+    current_net = round(current_turb - current_pump, 3)
+    if current_pump > current_turb + 0.08:
+        mode, mode_label = "pumpen", "Pumpen"
+    elif current_turb > current_pump + 0.08:
+        mode, mode_label = "turbinen", "Turbinen"
+    else:
+        mode, mode_label = "bereit", "Bereit"
+    summary = (
+        f"Pumpspeicher DE: {mode_label} (P {_de(current_pump, 2)} / T {_de(current_turb, 2)} GW), "
+        f"24 h {_de(pumped_gwh, 1)} GWh gepumpt / {_de(turbined_gwh, 1)} GWh turbiniert "
+        f"(Netto {_de(net_energy, 1)} GWh)."
+    )
+    return {
+        "is_estimate": False,
+        "soc_available": False,
+        "display_mode": "power_energy_only",
+        "status": "live",
+        "soc_pct": None,
+        "soc_gwh": None,
+        "capacity_gwh": 40.0,
+        "installed_gw": 9.9,
+        "current_mode": mode,
+        "current_mode_label": mode_label,
+        "current_pump_gw": current_pump,
+        "current_turb_gw": current_turb,
+        "current_net_gw": current_net,
+        "delta_24h_pct": None,
+        "delta_24h_gwh": None,
+        "energy_pumped_24h_gwh": pumped_gwh,
+        "energy_turbined_24h_gwh": turbined_gwh,
+        "net_energy_24h_gwh": net_energy,
+        "series_24h": series,
+        "timestamp_unix": latest_ts,
+        "stand_hm": format_hm(latest_ts),
+        "points_used": len(window),
+        "eta_pump": 0.88,
+        "eta_turb": 0.88,
+        "eta_roundtrip_pct": 77,
+        "source": "Fraunhofer ISE Energy-Charts /public_power (BNetzA SMARD, CC BY 4.0)",
+        "disclaimer": (
+            "Gemessene Pump- und Turbinenleistung sowie 24-h-Energiebilanz aus der "
+            "Energy-Charts-Erzeugungsreihe. Kein öffentlicher Füllstand (SoC) – "
+            "natürliche Zuflüsse erlauben kein belastbares absolutes Speichermodell. "
+            "Kapazität ~40 GWh ist ein Näherungswert."
+        ),
+        "soc_summary_de": summary,
+    }
+
+
+def build_fleet(power: dict[str, Any] | None, fleet_asset: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Flottenschätzung: aktuelle Erzeugung je Technologie / installierte Leistung."""
+    if not isinstance(power, dict) or not isinstance(fleet_asset, dict):
+        return None
+    installed = fleet_asset.get("installed_gw") or {}
+    mix = power.get("mix_gw") or {}
+    wind_detail = power.get("wind_detail_gw") or {}
+    generation = {
+        "wind_onshore": wind_detail.get("onshore"),
+        "wind_offshore": wind_detail.get("offshore"),
+        "solar": mix.get("solar"),
+        "gas": mix.get("gas"),
+        "steinkohle": mix.get("steinkohle"),
+        "braunkohle": mix.get("braunkohle"),
+        "wasser": mix.get("wasser"),
+        "pumpspeicher": mix.get("pumpspeicher"),
+        "biomasse": mix.get("biomasse"),
+        "muell": mix.get("muell"),
+        "oel": mix.get("oel"),
+        "sonstige": mix.get("sonstige"),
+    }
+    factors: dict[str, float | None] = {}
+    for key in PLANT_UTILIZATION_KEYS:
+        installed_gw = _num(installed.get(key))
+        gen_gw = _num(generation.get(key))
+        if installed_gw is None or installed_gw <= 0 or gen_gw is None:
+            factors[key] = None
+        else:
+            factors[key] = round(_clamp(gen_gw / installed_gw * 100.0, 0.0, 100.0), 1)
+    return {
+        "meta": fleet_asset.get("meta") or {},
+        "installed_gw": installed,
+        "generation_gw": {k: _r(v, 3) for k, v in generation.items()},
+        "factors_pct": factors,
+        "battery_capacity_gwh": fleet_asset.get("battery_capacity_gwh"),
+    }
+
+
+def build_grid_stress(
+    power: dict[str, Any] | None,
+    flows: dict[str, Any] | None,
+    freq: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Transparenter Live-Belastungsindex (0–100 %) aus vier Messgrößen."""
+    if not isinstance(power, dict) and not isinstance(freq, dict) and not isinstance(flows, dict):
+        return None
+    factors: list[dict[str, Any]] = []
+    load_gw = _num(power.get("load_gw")) if isinstance(power, dict) else None
+    mix = (power.get("mix_gw") or {}) if isinstance(power, dict) else {}
+    wind_gw = _num(mix.get("wind"))
+    if load_gw is not None and load_gw > 0:
+        pct = _clamp(load_gw / 75.0 * 100.0, 0.0, 100.0)
+        factors.append(
+            {
+                "key": "load",
+                "name_de": "Last-Auslastung",
+                "value": round(load_gw, 2),
+                "unit": "GW",
+                "value_de": f"{_de(load_gw, 1)} GW",
+                "weight_pct": 30,
+                "load_pct": round(pct, 1),
+                "contribution_pct": round(30 * pct / 100.0, 1),
+                "available": True,
+                "reason_de": (
+                    f"{_de(load_gw, 1)} GW Netzlast "
+                    f"({_de(load_gw / 75.0 * 100.0, 0)} % der 75-GW-Winterreferenz)"
+                ),
+            }
+        )
+        if wind_gw is not None:
+            wind_share = wind_gw / load_gw * 100.0
+            wind_pct = _clamp(wind_gw / (load_gw * 2.0 / 3.0) * 100.0, 0.0, 100.0)
+            factors.append(
+                {
+                    "key": "wind_north_south",
+                    "name_de": "Nord-Süd-Winddruck",
+                    "value": round(wind_gw, 2),
+                    "unit": "GW",
+                    "value_de": f"{_de(wind_gw, 1)} GW",
+                    "wind_share_load_pct": round(wind_share, 1),
+                    "weight_pct": 30,
+                    "load_pct": round(wind_pct, 1),
+                    "contribution_pct": round(30 * wind_pct / 100.0, 1),
+                    "available": True,
+                    "reason_de": (
+                        f"{_de(wind_gw, 1)} GW Wind ({_de(wind_share, 0)} % der Last – "
+                        "Nord-Süd-Transport)"
+                    ),
+                }
+            )
+    if isinstance(freq, dict) and _num(freq.get("hz")) is not None:
+        hz = float(freq["hz"])
+        signed_mhz = round((hz - 50.0) * 1000.0, 1)
+        pct = _clamp(abs(signed_mhz) / 50.0 * 100.0, 0.0, 100.0)
+        factors.append(
+            {
+                "key": "frequency",
+                "name_de": "Netzfrequenz-Abweichung",
+                "value": round(abs(signed_mhz), 1),
+                "freq_hz": round(hz, 3),
+                "signed_mhz": signed_mhz,
+                "unit": "mHz",
+                "value_de": (
+                    f"{_de(hz, 3)} Hz ({'+' if signed_mhz >= 0 else '−'}{_de(abs(signed_mhz), 0)} mHz)"
+                ),
+                "weight_pct": 20,
+                "load_pct": round(pct, 1),
+                "contribution_pct": round(20 * pct / 100.0, 1),
+                "available": True,
+                "reason_de": (
+                    f"{_de(hz, 3)} Hz ({'+' if signed_mhz >= 0 else '−'}{_de(abs(signed_mhz), 0)} mHz "
+                    "gegen 50-mHz-Regelband)"
+                ),
+            }
+        )
+    if isinstance(flows, dict) and _num(flows.get("net_gw")) is not None:
+        net_gw = float(flows["net_gw"])
+        direction = "Import" if net_gw > 0 else ("Export" if net_gw < 0 else "neutral")
+        pct = _clamp(abs(net_gw) / 15.0 * 100.0, 0.0, 100.0)
+        factors.append(
+            {
+                "key": "border_flow",
+                "name_de": "Grenzfluss-Belastung",
+                "value": round(abs(net_gw), 2),
+                "net_gw": round(net_gw, 2),
+                "direction": direction,
+                "unit": "GW",
+                "value_de": f"{direction} {_de(abs(net_gw), 1)} GW",
+                "weight_pct": 20,
+                "load_pct": round(pct, 1),
+                "contribution_pct": round(20 * pct / 100.0, 1),
+                "available": True,
+                "reason_de": (
+                    f"Netto-{direction} {_de(abs(net_gw), 1)} GW "
+                    f"({_de(abs(net_gw) / 15.0 * 100.0, 0)} % der 15-GW-Referenz)"
+                ),
+            }
+        )
+    if not factors:
+        return None
+    available_weight = sum(int(f["weight_pct"]) for f in factors)
+    raw_score = sum(float(f["contribution_pct"]) for f in factors)
+    score = raw_score / available_weight * 100.0 if available_weight else 0.0
+    if score < 25:
+        level, label = "niedrig", "Niedrig"
+    elif score < 55:
+        level, label = "normal", "Normal"
+    elif score < 75:
+        level, label = "erhöht", "Erhöht"
+    else:
+        level, label = "hoch", "Hoch"
+    dominant = max(factors, key=lambda f: f["contribution_pct"])["key"]
+    by_key = {f["key"]: f for f in factors}
+    parts = [f"Last {_de(load_gw, 1)} GW"] if load_gw is not None else []
+    if "wind_north_south" in by_key:
+        wf = by_key["wind_north_south"]
+        parts.append(f"Wind {_de(wf['value'], 1)} GW ({_de(wf['wind_share_load_pct'], 0)} %)")
+    if "frequency" in by_key:
+        parts.append(f"Freq {_de(by_key['frequency']['freq_hz'], 3)} Hz")
+    if "border_flow" in by_key:
+        bf = by_key["border_flow"]
+        parts.append(f"{bf['direction']} {_de(bf['value'], 1)} GW")
+    summary = (
+        f"Netzbelastung DE: {_de(score, 0)} % ({label}) – " + ", ".join(parts) + ". "
+        "Live-Index aus Messwerten."
+    )
+    return {
+        "status": "live",
+        "score_pct": round(score, 1),
+        "level": level,
+        "label_de": label,
+        "available_weight_pct": available_weight,
+        "dominant_factor": dominant,
+        "factors": factors,
+        "summary_de": summary,
+        "disclaimer": (
+            "Berechneter Live-Index (0–100 %) aus gemessener Last, Wind-Anteil, "
+            "Netzfrequenz und Grenzfluss – keine amtliche Netzampel der ÜNB. "
+            "Gewichte: Last 30 %, Wind 30 %, Frequenz 20 %, Grenzfluss 20 %."
+        ),
+    }
+
+
+def build_battery_overview(
+    storage_stats: dict[str, Any] | None,
+    price: dict[str, Any] | None,
+    fleet_asset: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not isinstance(storage_stats, dict):
+        return None
+    bestand = storage_stats.get("bestand") or {}
+    pipeline = storage_stats.get("pipeline_2030") or {}
+    meta = storage_stats.get("meta") or {}
+    fleet = (fleet_asset or {}).get("installed_gw") or {}
+    today = (price or {}).get("today_stats") or {}
+    current_eur = _num((price or {}).get("current_eur_mwh"))
+    avg_eur = _num(today.get("avg_eur_mwh"))
+    indicator: dict[str, Any] = {
+        "code": "bereit",
+        "label_de": "Regelleistung / Bereit",
+        "current_eur_mwh": _r(current_eur, 2),
+        "current_ct_kwh": _r(current_eur / 10.0 if current_eur is not None else None, 2),
+        "avg_eur_mwh": _r(avg_eur, 2),
+        "avg_ct_kwh": _r(avg_eur / 10.0 if avg_eur is not None else None, 2),
+        "ratio_to_avg_pct": None,
+        "reason_de": "Keine Preisvergleichsdaten verfügbar.",
+    }
+    if current_eur is not None and avg_eur and avg_eur > 0:
+        ratio = current_eur / avg_eur
+        if ratio >= 1.15:
+            code, label = "entladen", "Hoher Preis / Entladen"
+            reason = "Börsenpreis deutlich über Tagesschnitt – Batterien speisen ein."
+        elif ratio <= 0.85:
+            code, label = "laden", "Niedriger Preis / Laden"
+            reason = "Börsenpreis deutlich unter Tagesschnitt – Batterien laden günstig."
+        else:
+            code, label = "bereit", "Regelleistung / Bereit"
+            reason = "Börsenpreis nahe Tagesschnitt – Fokus auf Regelleistung / Bereitschaft."
+        indicator.update(
+            {
+                "code": code,
+                "label_de": label,
+                "ratio_to_avg_pct": round(ratio * 100.0, 1),
+                "reason_de": (
+                    f"Börsenpreis {_de(current_eur / 10.0, 2)} ct/kWh "
+                    f"({_de(ratio * 100.0, 0)} % des Tagesschnitts {_de(avg_eur / 10.0, 2)} ct/kWh) – "
+                    + reason
+                ),
+            }
+        )
+    total = {
+        "power_gw": bestand.get("gesamt_gw"),
+        "capacity_gwh": bestand.get("gesamt_gwh"),
+        "as_of": meta.get("stand_mastr"),
+        "includes_home_storage": True,
+        "source": "BNetzA MaStR, Auswertung Fraunhofer ISE (Stand 13.10.2026)",
+        "ise_installed_gw": fleet.get("batterie"),
+        "ise_installed_gwh": (fleet_asset or {}).get("battery_capacity_gwh"),
+    }
+    large_scale = {
+        "threshold_mwh": 1.0,
+        "count": bestand.get("grossspeicher_anzahl"),
+        "total_gw": bestand.get("grossspeicher_gw"),
+        "total_gwh": bestand.get("grossspeicher_gwh"),
+        "share_of_total_capacity_pct": bestand.get("grossspeicher_kap_pct"),
+        "pipeline_gw": pipeline.get("gross_geplant_gw"),
+        "pipeline_gwh": pipeline.get("gross_geplant_gwh"),
+    }
+    summary = (
+        f"Batteriespeicher DE: {bestand.get('gesamt_gw', '–')} GW / "
+        f"{bestand.get('gesamt_gwh', '–')} GWh in Betrieb (inkl. Heimspeicher, MaStR 13.10.2026); "
+        f"davon {bestand.get('grossspeicher_anzahl', '–')} Großspeicher >1 MWh mit "
+        f"{bestand.get('grossspeicher_gw', '–')} GW / {bestand.get('grossspeicher_gwh', '–')} GWh. "
+        f"Markt-Indikator: {indicator['label_de']}."
+    )
+    return {
+        "is_estimate": True,
+        "has_live_telemetry": False,
+        "status": "snapshot",
+        "large_scale": large_scale,
+        "total_germany": total,
+        "market_indicator": indicator,
+        "summary_de": summary,
+        "disclaimer": (
+            "Bestand aus dem Marktstammdatenregister (Snapshot 13.10.2026). Für Batteriespeicher "
+            "gibt es keine öffentliche Live-Füllstands-Telemetrie; der Markt-Indikator vergleicht "
+            "nur den aktuellen Börsenpreis mit dem Tagesschnitt."
+        ),
+    }
+
+
 def _enrich_today_totals(power: dict[str, Any], price_raw: dict[str, Any] | None, now: float) -> None:
     totals = power.get("today_totals") if isinstance(power, dict) else None
     if not isinstance(totals, dict):
@@ -590,6 +1145,7 @@ def _enrich_today_totals(power: dict[str, Any], price_raw: dict[str, Any] | None
     else:
         totals["avg_price_eur_mwh"] = None
         totals["cost_eur_mio"] = None
+    totals["hours_elapsed"] = round(max(0.0, (now - today_start) / 3600.0), 1)
 
 
 def _meta_for(
@@ -627,15 +1183,25 @@ _BUILDERS: dict[str, Callable[[dict[str, Any], float], dict[str, Any]]] = {
     "forecast": build_forecast,
     "freq": build_freq,
     "dwd": build_dwd,
+    "weather": build_weather,
 }
+
+OPTIONAL_SOURCES = {"weather"}
 
 
 def build_live(
     records: dict[str, dict[str, Any] | None],
     now: float,
     stale_override: int = 0,
+    storage_stats: dict[str, Any] | None = None,
+    fleet_asset: dict[str, Any] | None = None,
+    assets_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Erzeugt die komplette /api/live-Antwort aus den gespeicherten Quellständen."""
+    if storage_stats is None:
+        storage_stats = _load_asset_json("storage_stats.json", assets_dir)
+    if fleet_asset is None:
+        fleet_asset = _load_asset_json("fleet.json", assets_dir)
     sources_meta = {
         source: _meta_for(source, records.get(source), now, stale_override)
         for source in SOURCE_SPECS
@@ -643,7 +1209,7 @@ def build_live(
     sections: dict[str, Any] = {}
     errors: dict[str, str] = {}
     # Flows haben eine eigene Builder-Signatur ohne now
-    for source in ("power", "price", "signal", "forecast", "freq", "dwd"):
+    for source in ("power", "price", "signal", "forecast", "freq", "dwd", "weather"):
         meta = sources_meta[source]
         record = records.get(source)
         if not meta["has_data"] or not record:
@@ -665,13 +1231,46 @@ def build_live(
 
     power_section = sections.get("power")
     price_section = sections.get("price")
+    power_payload = (records.get("power") or {}).get("payload")
     if isinstance(power_section, dict):
         price_payload = (records.get("price") or {}).get("payload")
         _enrich_today_totals(power_section, price_payload, now)
+    if isinstance(price_section, dict):
+        try:
+            price_section["hourly_48h"] = build_hourly_prices(
+                price_section.get("series_48h") or [],
+                (sections.get("signal") or {}).get("series_48h") or [],
+                now,
+            )
+        except Exception as exc:
+            errors["price_hourly"] = f"{type(exc).__name__}: {exc}"
+
+    storage_section = None
+    if isinstance(power_payload, dict):
+        try:
+            storage_section = build_storage(power_payload, now)
+        except Exception as exc:
+            errors["storage"] = f"{type(exc).__name__}: {exc}"
+
+    fleet_section = build_fleet(power_section, fleet_asset)
+    grid_stress = None
+    try:
+        grid_stress = build_grid_stress(power_section, sections.get("flows"), sections.get("freq"))
+    except Exception as exc:
+        errors["grid_stress"] = f"{type(exc).__name__}: {exc}"
+    battery_overview = None
+    try:
+        battery_overview = build_battery_overview(storage_stats, price_section, fleet_asset)
+    except Exception as exc:
+        errors["battery_overview"] = f"{type(exc).__name__}: {exc}"
 
     ready = bool(power_section and price_section)
     core_stale = any(sources_meta[s]["stale"] for s in CORE_SOURCES)
-    degraded = any(m["stale"] or m["error"] for m in sources_meta.values())
+    degraded = any(
+        m["stale"] or m["error"]
+        for source, m in sources_meta.items()
+        if source not in OPTIONAL_SOURCES
+    )
     updated_candidates = [
         sources_meta[s]["updated_unix"] for s in CORE_SOURCES if sources_meta[s]["updated_unix"]
     ]
@@ -692,13 +1291,23 @@ def build_live(
         "signal": sections.get("signal"),
         "freq": sections.get("freq"),
         "dwd": sections.get("dwd"),
+        "weather": sections.get("weather"),
+        "storage_soc": storage_section,
+        "battery_overview": battery_overview,
+        "storage_stats": storage_stats,
+        "grid_stress": grid_stress,
+        "fleet": fleet_section,
         "mix_order": MIX_ORDER,
         "mix_labels": MIX_LABELS,
         "co2_factors": CO2_FACTORS,
         "meta": {
             "application": "Stromnetz Live",
-            "version": "1.0.0",
-            "license_note": "Datenquellen: Fraunhofer ISE Energy-Charts / BNetzA SMARD (CC BY 4.0), DWD WarnWetter (CC BY 4.0 / GeoNutzV)",
+            "version": VERSION,
+            "license_note": (
+                "Datenquellen: Fraunhofer ISE Energy-Charts / BNetzA SMARD (CC BY 4.0), "
+                "DWD WarnWetter (CC BY 4.0 / GeoNutzV), Open-Meteo (CC BY 4.0), "
+                "BNetzA MaStR (dl-de/by-2-0), OSM (ODbL)"
+            ),
         },
     }
     return payload

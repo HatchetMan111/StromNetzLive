@@ -788,8 +788,8 @@ fi
 if [[ ! -f /tmp/sl-src/app/backend/stromnetz_live/main.py || ! -f /tmp/sl-src/app/backend/requirements.txt ]]; then
   die "Unerwartete Repo-Struktur: app/backend/stromnetz_live/main.py oder requirements.txt fehlt."
 fi
-if [[ ! -f /tmp/sl-src/app/backend/assets/de_map.json || ! -f /tmp/sl-src/app/backend/assets/plants.json ]]; then
-  die "Karten-/Anlagen-Assets (app/backend/assets/) fehlen im Tarball."
+if [[ ! -f /tmp/sl-src/app/backend/assets/de_map.json || ! -f /tmp/sl-src/app/backend/assets/plants.json || ! -f /tmp/sl-src/app/backend/assets/storage_stats.json || ! -f /tmp/sl-src/app/backend/assets/fleet.json ]]; then
+  die "Karten-/Anlagen-/Statistik-Assets (app/backend/assets/) fehlen im Tarball."
 fi
 if [[ ! -f /tmp/sl-src/app/frontend/dist/index.html ]]; then
   die "Vorgebautes Frontend fehlt im Tarball (app/frontend/dist/index.html).

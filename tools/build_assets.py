@@ -56,6 +56,28 @@ OPSD_TYPES: dict[str, str] = {
     "Mixed fossil fuels": "sonstige",
 }
 
+# Grobe Zuordnung der Bundesländer zu den vier deutschen Übertragungsnetzbetreibern.
+# Grenzregionen können auf mehrere Regelzonen verteilt sein; die Tabelle ist daher
+# eine Orientierung und keine netztechnische Zuordnung.
+STATE_TO_TSO: dict[str, str] = {
+    "Schleswig-Holstein": "TenneT",
+    "Hamburg": "50Hertz / TenneT",
+    "Bremen": "TenneT",
+    "Niedersachsen": "TenneT",
+    "Mecklenburg-Vorpommern": "50Hertz",
+    "Brandenburg": "50Hertz",
+    "Berlin": "50Hertz",
+    "Sachsen-Anhalt": "50Hertz",
+    "Sachsen": "50Hertz",
+    "Thüringen": "50Hertz",
+    "Bayern": "TenneT",
+    "Hessen": "TenneT / Amprion",
+    "Nordrhein-Westfalen": "Amprion",
+    "Rheinland-Pfalz": "Amprion",
+    "Saarland": "Amprion",
+    "Baden-Württemberg": "TransnetBW / Amprion",
+}
+
 TYPE_LAYER = {
     "wind_onshore": "wind",
     "wind_offshore": "wind",
@@ -286,6 +308,7 @@ def load_opsd_plants(seen: set[tuple[int, int]]) -> list[dict[str, Any]]:
         block = _clean_name(row.get("block_bnetza"))
         if block and block.lower() != name.lower():
             name = f"{name} – {block}"
+        state = _clean_name(row.get("state"))
         plants.append(
             {
                 "id": f"opsd-{row.get('id') or len(plants)}",
@@ -295,7 +318,11 @@ def load_opsd_plants(seen: set[tuple[int, int]]) -> list[dict[str, Any]]:
                 "capacity_mw": round(cap, 1),
                 "lat": round(lat, 5),
                 "lon": round(lon, 5),
-                "state": _clean_name(row.get("state")),
+                "state": state,
+                "city": _clean_name(row.get("city")),
+                "plz": _clean_name(row.get("postcode")),
+                "operator": _clean_name(row.get("company")),
+                "tso": STATE_TO_TSO.get(state, ""),
                 "source": "OPSD conventional_power_plants_DE (CC BY 4.0)",
             }
         )
@@ -381,6 +408,10 @@ def load_wikidata_plants(seen: set[tuple[int, int]]) -> tuple[list[dict[str, Any
                     "lat": round(lat, 5),
                     "lon": round(lon, 5),
                     "state": "",
+                    "city": "",
+                    "plz": "",
+                    "operator": "",
+                    "tso": "",
                     "source": "Wikidata (CC0)",
                 }
             )

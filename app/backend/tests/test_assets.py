@@ -15,6 +15,8 @@ def test_assets_exist_and_are_valid():
     assert (ASSETS / "de_map.json").is_file()
     assert (ASSETS / "plants.json").is_file()
     assert (ASSETS / "state_centroids.json").is_file()
+    assert (ASSETS / "storage_stats.json").is_file()
+    assert (ASSETS / "fleet.json").is_file()
 
     geo = json.loads((ASSETS / "de_map.json").read_text(encoding="utf-8"))
     assert geo["type"] == "FeatureCollection"
@@ -29,11 +31,23 @@ def test_assets_exist_and_are_valid():
         assert 47.0 <= plant["lat"] <= 56.0
         assert 5.0 <= plant["lon"] <= 16.0
         assert plant["layer"] in {"wind", "solar", "storage", "conventional"}
+        assert "city" in plant and "operator" in plant and "tso" in plant
         if plant["capacity_mw"] is not None:
             assert 0 < plant["capacity_mw"] < 20000
 
     centroids = json.loads((ASSETS / "state_centroids.json").read_text(encoding="utf-8"))
     assert len(centroids["states"]) == 16
+
+    storage = json.loads((ASSETS / "storage_stats.json").read_text(encoding="utf-8"))
+    assert storage["bestand"]["gesamt_gwh"] == 33.7
+    assert len(storage["bundeslaender"]) == 16
+    assert round(sum(row["total_gwh"] for row in storage["bundeslaender"]), 1) == 33.7
+    assert storage["remod_bedarf"]["ziele"][0]["tech_gwh"] == 104
+
+    fleet = json.loads((ASSETS / "fleet.json").read_text(encoding="utf-8"))
+    assert fleet["installed_gw"]["wind_onshore"] > 50
+    assert fleet["installed_gw"]["solar"] > 50
+    assert fleet["battery_capacity_gwh"] > 20
 
 
 def test_asset_endpoint(tmp_path):

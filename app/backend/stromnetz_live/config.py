@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 # Quelle -> Label, Poll-Intervall (s), Stale-Grenze (s)
 SOURCE_SPECS: dict[str, dict[str, Any]] = {
@@ -20,6 +20,7 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
     "signal": {"label": "Stromampel", "interval": 600, "stale_after": 1800},
     "freq": {"label": "Netzfrequenz", "interval": 60, "stale_after": 300},
     "dwd": {"label": "DWD-Warnungen", "interval": 180, "stale_after": 900},
+    "weather": {"label": "Windfeld", "interval": 600, "stale_after": 2400},
 }
 
 CORE_SOURCES = ("power", "price", "flows", "freq")
