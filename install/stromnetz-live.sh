@@ -27,7 +27,7 @@
 set -Eeuo pipefail
 
 # ── Defaults / Metadaten ────────────────────────────────────────────────────
-INSTALLER_VERSION="1.0.0"
+INSTALLER_VERSION="1.1.0"
 APP_NAME="Stromnetz Live"
 APP_SLUG="stromnetz-live"
 SERVICE_NAME="stromnetz-live"
@@ -997,7 +997,7 @@ print_summary() {
   echo ""
   echo -e "  ${CY}Nächste Schritte:${CL}"
   echo "  1. http://${ct_ip}:${APP_PORT} im Browser öffnen"
-  echo "  2. Die sieben Live-Quellen füllen sich beim ersten Start automatisch (ca. 10–30 s)"
+  echo "  2. Die acht Live-Quellen (inkl. Windfeld) füllen sich beim ersten Start automatisch (ca. 10–30 s)"
   echo "  3. Karte, Strommix, Preisplaner, Netzfrequenz und DWD-Warnungen entdecken"
   echo ""
   echo -e "  ${CY}Hinweis:${CL} Die Oberfläche ist eine schreibgeschützte Lese-UI ohne Login."
