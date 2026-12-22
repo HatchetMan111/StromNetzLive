@@ -1,5 +1,7 @@
 # Stromnetz Live – Proxmox-LXC
 
+Repo: <https://github.com/HatchetMan111/StromNetzLive>
+
 Selbst gehostetes Live-Dashboard für das deutsche Stromnetz: Strommix, Börsenpreis mit 48-Stunden-Planer, Netzfrequenz, Nachbarländer-Flüsse, DWD-Warnungen und eine interaktive Deutschlandkarte mit Großanlagen. Ein One-Liner erstellt einen schlanken Debian-13-LXC und startet die App als systemd-Service.
 
 Die App ist eine eigenständige Neuimplementierung nach dem Vorbild von `stromnetz-live.de` – ohne Übernahme von Original-Code, CSS oder Datendateien. Alle Daten kommen aus offenen, schlüssellosen Quellen mit Attribution.
@@ -9,13 +11,13 @@ Die App ist eine eigenständige Neuimplementierung nach dem Vorbild von `stromne
 Auf dem Proxmox-VE-Host als `root`:
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromnetzLiveServer/main/install/stromnetz-live.sh)"
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromNetzLive/main/install/stromnetz-live.sh)"
 ```
 
 Mit Optionen direkt hinter dem schließenden Anführungszeichen:
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromnetzLiveServer/main/install/stromnetz-live.sh)" -- --id 210 --port 8796 --ip 192.168.1.50/24 --gateway 192.168.1.1
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromNetzLive/main/install/stromnetz-live.sh)" -- --id 230 --port 8796 --ip 192.168.1.50/24 --gateway 192.168.1.1
 ```
 
 Der Installer legt einen unprivilegierten Container mit eigenem Hostnamen `stromnetz-live` an, wählt automatisch ein passendes Storage und ein Debian-13/12-Template für die Host-Architektur, installiert die App in eine Python-venv, aktiviert den systemd-Service und prüft die Web-UI vom Host aus.
@@ -50,9 +52,9 @@ Nicht-interaktiv per Umgebungsvariablen: `CTID`, `CPU`, `RAM`, `DISK`, `SWAP`, `
 ### Update, Status, Deinstall
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromnetzLiveServer/main/install/stromnetz-live.sh)" -- --update
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromnetzLiveServer/main/install/stromnetz-live.sh)" -- --status
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromnetzLiveServer/main/install/stromnetz-live.sh)" -- --uninstall
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromNetzLive/main/install/stromnetz-live.sh)" -- --update
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromNetzLive/main/install/stromnetz-live.sh)" -- --status
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromNetzLive/main/install/stromnetz-live.sh)" -- --uninstall
 ```
 
 Das Update ersetzt Backend, Frontend und Assets, behält aber `/var/lib/stromnetz-live` (SQLite-Letztstand) und eigene Variablen in `/opt/stromnetz-live/.env.runtime`.

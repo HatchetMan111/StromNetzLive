@@ -61,7 +61,7 @@ class Settings:
     port: int = 8796
     http_timeout: float = 15.0
     user_agent: str = (
-        f"StromnetzLive/{VERSION} (+https://github.com/HatchetMan111/StromnetzLiveServer)"
+        f"StromnetzLive/{VERSION} (+https://github.com/HatchetMan111/StromNetzLive)"
     )
     scheduler_enabled: bool = True
     stale_after_seconds: int = 0  # 0 = Quellen-Standard
@@ -84,7 +84,7 @@ class Settings:
             http_timeout=_float_env("SL_HTTP_TIMEOUT", 15.0, 3.0),
             user_agent=os.environ.get(
                 "SL_USER_AGENT",
-                f"StromnetzLive/{VERSION} (+https://github.com/HatchetMan111/StromnetzLiveServer)",
+                f"StromnetzLive/{VERSION} (+https://github.com/HatchetMan111/StromNetzLive)",
             ),
             scheduler_enabled=_bool_env("SL_SCHEDULER_ENABLED", True),
             stale_after_seconds=_int_env("SL_STALE_AFTER_SECONDS", 0, 0, 7 * 86400),

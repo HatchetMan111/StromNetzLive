@@ -23,7 +23,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-USER_AGENT = "StromnetzLiveAssetBuilder/1.0 (+https://github.com/HatchetMan111/StromnetzLiveServer)"
+USER_AGENT = "StromnetzLiveAssetBuilder/1.0 (+https://github.com/HatchetMan111/StromNetzLive)"
 
 GEB_META_URL = "https://www.geoboundaries.org/api/current/gbOpen/DEU/ADM1/"
 OPSD_CONV_URL = (

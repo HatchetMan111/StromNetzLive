@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  ⚡  Stromnetz Live – One-Click-Installer (Proxmox VE)
-#  Repo: https://github.com/HatchetMan111/StromnetzLiveServer
+#  Repo: https://github.com/HatchetMan111/StromNetzLive
 #
 #  Erstellt einen unprivilegierten LXC-Container und installiert Stromnetz Live:
 #  ein Live-Dashboard für Strommix, Börsenpreis, Netzfrequenz, Nachbarländer
@@ -14,7 +14,7 @@
 #    - Daten in /var/lib/stromnetz-live (bleiben bei --update erhalten)
 #
 #  Installation (auf dem Proxmox-Host als root):
-#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromnetzLiveServer/main/install/stromnetz-live.sh)"
+#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromNetzLive/main/install/stromnetz-live.sh)"
 #
 #  Optionen (direkt hinter dem schließenden Anführungszeichen):
 #    ... " --id 210 --port 8796 --memory 1024 --ip 192.168.1.50/24 --gateway 192.168.1.1
@@ -37,13 +37,13 @@ HEALTH_PATH="/health"
 APP_PORT="${PORT:-8796}"
 PORT_SET="false"
 REPO_OWNER="HatchetMan111"
-REPO_NAME="StromnetzLiveServer"
+REPO_NAME="StromNetzLive"
 REPO_BRANCH="main"
 SOURCE_TARBALL_URL="${SOURCE_TARBALL_URL:-https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/refs/heads/${REPO_BRANCH}}"
 TZ_NAME="${TZ_NAME:-Europe/Berlin}"
 
 # shellcheck disable=SC2016  # Absicht: Literal für Ausgabe/Hinweise
-ONE_LINER='bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromnetzLiveServer/main/install/stromnetz-live.sh)"'
+ONE_LINER='bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/StromNetzLive/main/install/stromnetz-live.sh)"'
 
 # Container-Defaults (bewusst schlank: kein Node/Redis/Docker nötig)
 CT_ID="${CTID:-}"

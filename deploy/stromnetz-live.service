@@ -1,6 +1,6 @@
 [Unit]
 Description=Stromnetz Live – Deutsches Stromnetz Live-Dashboard
-Documentation=https://github.com/HatchetMan111/StromnetzLiveServer
+Documentation=https://github.com/HatchetMan111/StromNetzLive
 After=network-online.target
 Wants=network-online.target
 
