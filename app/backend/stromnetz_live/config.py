@@ -14,7 +14,7 @@ SOURCE_SPECS: dict[str, dict[str, Any]] = {
     "power": {"label": "Strommix", "interval": 60, "stale_after": 300},
     "price": {"label": "Börsenpreis", "interval": 60, "stale_after": 300},
     "flows": {"label": "Nachbarländer", "interval": 60, "stale_after": 300},
-    "forecast": {"label": "Prognose", "interval": 60, "stale_after": 900},
+    "forecast": {"label": "Prognose", "interval": 300, "stale_after": 1200},
     "signal": {"label": "Stromampel", "interval": 60, "stale_after": 300},
     "freq": {"label": "Netzfrequenz", "interval": 30, "stale_after": 180},
     "dwd": {"label": "DWD-Warnungen", "interval": 180, "stale_after": 900},

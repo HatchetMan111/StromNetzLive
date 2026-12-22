@@ -170,6 +170,8 @@ cd app/frontend && npm run build
 
 Die Tests decken Parser (Energy-Charts, DWD), Aggregation (CO₂, Preisfenster, Flüsse, Stale-Logik), SQLite-Store und FastAPI-Endpunkte inklusive Security-Header ab. Die Harness prüft Installation, Update, Status, Deinstall, Fehlerketten und Repo-Dateien gegen eine gemockte Proxmox-Umgebung.
 
+**Real auf Proxmox VE 9.1.1 getestet:** One-Liner-Installation, `--status`, `--update`, Kaltstart und Reboot – Service startet automatisch, alle sieben Quellen liefern frische Daten, SQLite-Letztstand bleibt erhalten.
+
 ## Bewusst nicht in v1
 
 Speicher-/Ausbau-Tracker, Bundesländer-Speicherstatistik, Ladepreise, Wetter-Anreicherung, Gasthemen, Regelzonen/Redispatch, Rückblick/Jahresvergleich, AT/CH-Ansichten und der Home-Assistant-PLZ-Endpunkt. Dafür wären weitere Quellen und teils API-Keys nötig.

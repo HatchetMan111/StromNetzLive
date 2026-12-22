@@ -101,7 +101,8 @@ class _FakeClient:
         raise AssertionError(f"Unerwarteter Request: {url} {params}")
 
 
-def test_fetch_forecast_combines_sources():
+def test_fetch_forecast_combines_sources(monkeypatch):
+    monkeypatch.setattr(ec, "MIN_REQUEST_GAP", 0.0)
     mapping = {
         "solar": json.loads((FIXTURES / "ec_fc_solar.json").read_text()),
         "wind_onshore": json.loads((FIXTURES / "ec_fc_wind_onshore.json").read_text()),

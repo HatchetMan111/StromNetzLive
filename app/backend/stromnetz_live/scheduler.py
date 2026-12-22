@@ -122,10 +122,13 @@ class Scheduler:
             else:
                 failures += 1
                 if source == "freq":
-                    # Schnellerer erster Retry, danach sanftes Backoff bis 120 s.
-                    delay = min(max(15, interval // 2) * failures, 120)
+                    # Schneller erster Retry, danach sanftes Backoff bis 120 s.
+                    delay = min(max(10, interval // 2) * failures, 120)
+                elif failures == 1:
+                    # Nach einem einzelnen Fehler (z. B. Kaltstart-Reset) schnell nachfassen.
+                    delay = 15
                 else:
-                    delay = min(interval * (2 ** min(failures - 1, 3)), 300)
+                    delay = min(interval * (2 ** min(failures - 2, 3)), 300)
                 retry_after = self._retry_after.get(source)
                 if retry_after:
                     delay = max(delay, min(retry_after, 300))

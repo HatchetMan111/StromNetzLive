@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -83,18 +84,91 @@ NEIGHBOR_NAMES: dict[str, str] = {
 }
 
 
+# Globaler Request-Pacer für Energy-Charts: schützt vor HTTP 429 bei Kaltstart
+# und Parallellabrufen (Prognose holt mehrere Zeitreihen gleichzeitig).
+MIN_REQUEST_GAP = 1.0
+MAX_REQUEST_ATTEMPTS = 4
+_EC_LOCK: asyncio.Lock | None = None
+_EC_LAST_REQUEST = 0.0
+_EC_COOLDOWN_UNTIL = 0.0
+
+
+def _ec_lock() -> asyncio.Lock:
+    global _EC_LOCK
+    if _EC_LOCK is None:
+        _EC_LOCK = asyncio.Lock()
+    return _EC_LOCK
+
+
 async def _get_json(
     client: httpx.AsyncClient, url: str, params: dict[str, Any] | None = None
 ) -> Any:
-    response = await client.get(url, params=params)
-    if response.status_code >= 400:
-        retry_after = _parse_retry_after(response.headers.get("Retry-After")) if response.status_code == 429 else None
-        raise SourceHttpError(
-            f"Energy-Charts {url} lieferte HTTP {response.status_code}",
-            status_code=response.status_code,
-            retry_after=retry_after,
-        )
-    return response.json()
+    global _EC_LAST_REQUEST, _EC_COOLDOWN_UNTIL
+    for attempt in range(MAX_REQUEST_ATTEMPTS):
+        try:
+            async with _ec_lock():
+                now = time.monotonic()
+                wait_until = max(_EC_COOLDOWN_UNTIL, _EC_LAST_REQUEST + MIN_REQUEST_GAP)
+                delay = wait_until - now
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                response = await client.get(url, params=params)
+                _EC_LAST_REQUEST = time.monotonic()
+        except httpx.TransportError as exc:
+            # Verbindungsabbruch/Reset durch Upstream: kurz warten und erneut versuchen.
+            if attempt + 1 < MAX_REQUEST_ATTEMPTS:
+                backoff = min(1.5 * (attempt + 1), 5.0)
+                logger.warning(
+                    "Energy-Charts Transportfehler (%s) – Retry %d/%d in %.1f s (%s)",
+                    type(exc).__name__,
+                    attempt + 2,
+                    MAX_REQUEST_ATTEMPTS,
+                    backoff,
+                    url,
+                )
+                await asyncio.sleep(backoff)
+                continue
+            raise
+
+        if response.status_code == 429:
+            retry_after = _parse_retry_after(response.headers.get("Retry-After"))
+            cooldown = retry_after if retry_after is not None else 6.0 * (attempt + 1)
+            cooldown = min(max(cooldown, 3.0), 30.0)
+            _EC_COOLDOWN_UNTIL = max(_EC_COOLDOWN_UNTIL, time.monotonic() + cooldown)
+            if attempt + 1 < MAX_REQUEST_ATTEMPTS:
+                logger.warning(
+                    "Energy-Charts HTTP 429 – warte %.0f s vor Retry %d/%d (%s)",
+                    cooldown,
+                    attempt + 2,
+                    MAX_REQUEST_ATTEMPTS,
+                    url,
+                )
+                await asyncio.sleep(cooldown)
+                continue
+            raise SourceHttpError(
+                f"Energy-Charts {url} lieferte HTTP 429 (Rate-Limit)",
+                status_code=429,
+                retry_after=cooldown,
+            )
+        if response.status_code >= 500 and attempt + 1 < MAX_REQUEST_ATTEMPTS:
+            backoff = min(1.5 * (attempt + 1), 5.0)
+            logger.warning(
+                "Energy-Charts HTTP %d – Retry %d/%d in %.1f s (%s)",
+                response.status_code,
+                attempt + 2,
+                MAX_REQUEST_ATTEMPTS,
+                backoff,
+                url,
+            )
+            await asyncio.sleep(backoff)
+            continue
+        if response.status_code >= 400:
+            raise SourceHttpError(
+                f"Energy-Charts {url} lieferte HTTP {response.status_code}",
+                status_code=response.status_code,
+            )
+        return response.json()
+    raise SourceHttpError(f"Energy-Charts {url}: Retry-Limit erreicht", status_code=429)  # pragma: no cover
 
 
 def _r(value: float | None, digits: int = 3) -> float | None:
