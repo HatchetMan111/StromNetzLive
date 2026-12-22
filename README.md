@@ -89,7 +89,7 @@ Das Update ersetzt Backend, Frontend und Assets, behält aber `/var/lib/stromnet
 
 Hinweise:
 
-- Die Netzfrequenz wird alle 30 Sekunden von Energy-Charts abgerufen, weil der Endpunkt häufigere Abrufe mit HTTP 429 begrenzt. Der Wert bleibt echte 1-Sekunden-Messung; die Anzeige aktualisiert sich im 30-s-Takt.
+- Die Netzfrequenz wird alle 60 Sekunden von Energy-Charts abgerufen; der Wert bleibt eine echte 1-Sekunden-Messung. Die übrigen Energy-Charts-Quellen werden konservativ gepollt (Strommix alle 3 min, Börsenpreis und Nachbarländer alle 5 min, Prognose alle 15 min, Stromampel alle 10 min), weil die Daten ohnehin in 15-Minuten-Auflösung vorliegen. Ein interner Request-Pacer mit 429-Cooldown und Retries verhindert Rate-Limit-Fehler; die UI fragt `/api/live` alle 60 s ab.
 - Die Karte zeigt eine **Auswahl** bekannter Anlagen (ca. 1.100 Standorte). Auslastungen je Einzelanlage sind nicht öffentlich und werden bewusst nicht erfunden.
 - Börsenpreise sind Großhandelspreise ohne Steuern, Abgaben, Netzentgelte und Lieferantenmarge.
 - Kein Netzbetreiber-Portal; keine Gewähr für Richtigkeit oder Vollständigkeit. Bei Stromausfall hilft der örtliche Netzbetreiber, bei Gefahr der Notruf 112.

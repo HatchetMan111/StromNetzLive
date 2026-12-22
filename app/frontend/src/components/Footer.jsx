@@ -83,7 +83,7 @@ export default function Footer({ live }) {
               guten Stand nutzbar.
             </p>
           )}
-          <p className="footer-version">Version 1.0.0 · Aktualisierung 60 s / Frequenz 30 s</p>
+          <p className="footer-version">Version 1.0.0 · UI-Polling 60 s · Frequenz 60 s</p>
         </div>
       </div>
     </footer>

@@ -11,12 +11,14 @@ VERSION = "1.0.0"
 
 # Quelle -> Label, Poll-Intervall (s), Stale-Grenze (s)
 SOURCE_SPECS: dict[str, dict[str, Any]] = {
-    "power": {"label": "Strommix", "interval": 60, "stale_after": 300},
-    "price": {"label": "Börsenpreis", "interval": 60, "stale_after": 300},
-    "flows": {"label": "Nachbarländer", "interval": 60, "stale_after": 300},
-    "forecast": {"label": "Prognose", "interval": 300, "stale_after": 1200},
-    "signal": {"label": "Stromampel", "interval": 60, "stale_after": 300},
-    "freq": {"label": "Netzfrequenz", "interval": 30, "stale_after": 180},
+    # Energy-Charts liefert die meisten Zeitreihen in 15-Minuten-Auflösung.
+    # Die Takte sind bewusst konservativ, damit Rate-Limits (HTTP 429) nicht greifen.
+    "power": {"label": "Strommix", "interval": 180, "stale_after": 900},
+    "price": {"label": "Börsenpreis", "interval": 300, "stale_after": 1200},
+    "flows": {"label": "Nachbarländer", "interval": 300, "stale_after": 1200},
+    "forecast": {"label": "Prognose", "interval": 900, "stale_after": 2400},
+    "signal": {"label": "Stromampel", "interval": 600, "stale_after": 1800},
+    "freq": {"label": "Netzfrequenz", "interval": 60, "stale_after": 300},
     "dwd": {"label": "DWD-Warnungen", "interval": 180, "stale_after": 900},
 }
 
@@ -59,7 +61,7 @@ class Settings:
     frontend_dist: Path
     assets_dir: Path
     port: int = 8796
-    http_timeout: float = 15.0
+    http_timeout: float = 20.0
     user_agent: str = (
         f"StromnetzLive/{VERSION} (+https://github.com/HatchetMan111/StromNetzLive)"
     )
@@ -81,7 +83,7 @@ class Settings:
             frontend_dist=frontend_dist,
             assets_dir=assets_dir,
             port=_int_env("SL_PORT", 8796, 1, 65535),
-            http_timeout=_float_env("SL_HTTP_TIMEOUT", 15.0, 3.0),
+            http_timeout=_float_env("SL_HTTP_TIMEOUT", 20.0, 3.0),
             user_agent=os.environ.get(
                 "SL_USER_AGENT",
                 f"StromnetzLive/{VERSION} (+https://github.com/HatchetMan111/StromNetzLive)",

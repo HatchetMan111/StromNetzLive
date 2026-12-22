@@ -76,7 +76,7 @@ export default function FreqPanel({ freqData, freqFallback }) {
     <section className="panel">
       <div className="panel-head">
         <h2>Netzfrequenz</h2>
-        <span className="panel-meta">Live · 30 s</span>
+        <span className="panel-meta">Live · 60 s</span>
       </div>
       <div className="freq-main">
         <div className="freq-value">
