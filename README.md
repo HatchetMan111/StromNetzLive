@@ -2,6 +2,8 @@
 
 Repo: <https://github.com/HatchetMan111/StromNetzLive>
 
+> **English:** Self-hosted live dashboard for the German power grid — energy mix, exchange prices with 48-hour planner, grid frequency, cross-border flows and an animated Germany map. One command installs it as a Debian 13 LXC on Proxmox VE.
+
 Selbst gehostetes Live-Dashboard für das deutsche Stromnetz: Strommix, Börsenpreis mit 48-Stunden-Planer, Netzfrequenz, Nachbarländer-Flüsse, DWD-Warnungen sowie eine animierte Deutschlandkarte mit Stromfluss- und Windfeld-Animation, Großanlagen und DWD-Warnungen. Dazu kommen Speicher-/Batterie-Panels, ein transparenter Netzbelastungsindex, ein Ausbau-Tachometer und die Batteriespeicher-Verteilung je Bundesland. Ein One-Liner erstellt einen schlanken Debian-13-LXC und startet die App als systemd-Service.
 
 Die App ist eine eigenständige Neuimplementierung nach dem Vorbild von `stromnetz-live.de` – ohne Übernahme von Original-Code, CSS oder Datendateien. Alle Daten kommen aus offenen, schlüssellosen Quellen mit Attribution.
@@ -206,3 +208,7 @@ Die Tests decken Parser (Energy-Charts, DWD, Open-Meteo), Aggregation (CO₂, Pr
 ## Attribution
 
 Daten: Fraunhofer ISE Energy-Charts / BNetzA SMARD (CC BY 4.0), DWD WarnWetter (CC BY 4.0 / GeoNutzV), Open-Meteo (CC BY 4.0), OpenStreetMap-Mitwirkende (ODbL), BKG/geoBoundaries (dl-de/by-2-0), Open Power System Data (CC BY 4.0), Wikidata (CC0), BNetzA Marktstammdatenregister (dl-de/by-2-0), Fraunhofer ISE / Solar Cluster BW Speicherstudie (20.10.2026).
+
+---
+
+**Weitere Projekte:** [Self-Hosted on Proxmox – Index](https://github.com/HatchetMan111/selfhosted-on-proxmox)
